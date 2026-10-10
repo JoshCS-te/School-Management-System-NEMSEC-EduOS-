@@ -1,0 +1,11 @@
+{
+  "name": "nemsec-eduos",
+  "version": "1.9.9.1",
+  "description": "NEMSEC EduOS - School Timetable Management System",
+  "scripts": {
+    "start": "node scripts/start.js",
+    "dev": "node scripts/start.js",
+    "build": "cd frontend && npm run build",
+    "install:all": "cd frontend && npm install && cd ../backend && npm install"
+  }
+}

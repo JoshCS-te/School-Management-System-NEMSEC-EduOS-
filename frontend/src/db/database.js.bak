@@ -1,0 +1,168 @@
+/**
+ * NEMSEC EduOS — Offline Database Layer
+ * Uses IndexedDB via the idb library.
+ * Copyright © NEMSEC. All Rights Reserved.
+ */
+
+import { openDB } from 'idb';
+
+const DB_NAME = 'nemsec-eduos';
+const DB_VERSION = 1;
+
+export async function getDB() {
+  return openDB(DB_NAME, DB_VERSION, {
+    upgrade(db) {
+      if (!db.objectStoreNames.contains('auth')) {
+        db.createObjectStore('auth', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('sessions')) {
+        const store = db.createObjectStore('sessions', { keyPath: 'id' });
+        store.createIndex('updatedAt', 'updatedAt');
+      }
+    },
+  });
+}
+
+// ─── AUTH ─────────────────────────────────────────────────────────────────────
+
+async function hashPassword(password) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(password + 'NEMSEC_SALT_2025');
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function setupAdmin({ name, school, email, password }) {
+  const db = await getDB();
+  const hash = await hashPassword(password);
+  await db.put('auth', {
+    id: 'admin',
+    name,
+    school,
+    email,
+    passwordHash: hash,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+export async function getAdmin() {
+  const db = await getDB();
+  return db.get('auth', 'admin');
+}
+
+export async function verifyLogin(email, password) {
+  const admin = await getAdmin();
+  if (!admin) return { success: false, reason: 'No account found. Please set up your account.' };
+  if (admin.email.toLowerCase() !== email.toLowerCase()) {
+    return { success: false, reason: 'Email address not recognised.' };
+  }
+  const hash = await hashPassword(password);
+  if (hash !== admin.passwordHash) {
+    return { success: false, reason: 'Incorrect password.' };
+  }
+  return { success: true, admin };
+}
+
+export async function isSetupComplete() {
+  const admin = await getAdmin();
+  return !!admin;
+}
+
+// ─── SESSIONS ─────────────────────────────────────────────────────────────────
+
+export async function getAllSessions() {
+  const db = await getDB();
+  const all = await db.getAll('sessions');
+  return all.sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+}
+
+export async function getSession(id) {
+  const db = await getDB();
+  return db.get('sessions', id);
+}
+
+export async function saveSession(session) {
+  const db = await getDB();
+  const now = new Date().toISOString();
+  const record = { ...session, updatedAt: now, createdAt: session.createdAt || now };
+  await db.put('sessions', record);
+  return record;
+}
+
+export async function deleteSession(id) {
+  const db = await getDB();
+  await db.delete('sessions', id);
+}
+
+export async function duplicateSession(id) {
+  const original = await getSession(id);
+  if (!original) return null;
+  const now = new Date().toISOString();
+  const copy = {
+    ...original,
+    id: `session-${Date.now()}`,
+    name: `${original.name} (Copy)`,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await saveSession(copy);
+  return copy;
+}
+
+export function createBlankSession() {
+  return {
+    id: `session-${Date.now()}`,
+    name: '',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    session: { school: '', academicSession: '', term: '' },
+    schoolConfig: { openingTime: '07:30', closingTime: '14:00', lessonDuration: 40 },
+    dayOverrides: {}, // e.g. { Fri: { closingTime: '12:30' } }
+    fixedActivities: [
+      { id: 'act-1', name: 'Assembly', startTime: '07:30', endTime: '08:00', days: ['Mon','Tue','Wed','Thu','Fri'] },
+      { id: 'act-2', name: 'Morning Break', startTime: '10:00', endTime: '10:30', days: ['Mon','Tue','Wed','Thu','Fri'] },
+    ],
+    periods: {},
+    jssSubjects: [],
+    ssSubjects: [],
+    teachers: [],
+    classes: [],
+    jssTimetable: null,
+    ssTimetable: null,
+    generationErrors: [],
+    generationWarnings: [],
+    currentStep: 1,
+  };
+}
+
+export function exportSessionBackup(session) {
+  const data = JSON.stringify(session, null, 2);
+  const blob = new Blob([data], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `NEMSEC_${(session.name || 'session').replace(/\s+/g, '_')}_backup.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function importSessionBackup(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = async e => {
+      try {
+        const session = JSON.parse(e.target.result);
+        session.id = `session-${Date.now()}`;
+        session.name = `${session.name || 'Imported'} (Imported)`;
+        session.updatedAt = new Date().toISOString();
+        await saveSession(session);
+        resolve(session);
+      } catch {
+        reject(new Error('Invalid backup file.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Could not read file.'));
+    reader.readAsText(file);
+  });
+}
