@@ -1,5 +1,5 @@
 /**
- * NEMSEC EduOS — Timetable Engine v1.9.9.2
+ * NEMSEC EduOS — Timetable Engine v1.9.9.4
  * Algorithm: Backtracking Search with MRV Heuristic + Forward Checking,
  *            bounded by a wall-clock time budget, with a tiered-relaxation
  *            greedy fallback that always prioritizes a COMPLETE timetable
@@ -109,6 +109,17 @@ function findTeacher(subject, cls, level, teachers) {
   return teachers.find(t => t.subjects.some(matchesSubject)) || null;
 }
 
+// ─── SUBJECT → CLASS APPLICABILITY ────────────────────────────────────────────
+
+/**
+ * v1.9.9.4: a subject may be limited to specific classes via subject.classes
+ * (e.g. ['SS1']). Empty / missing means ALL classes at that level, so all
+ * older saved data behaves exactly as before.
+ */
+function subjectAppliesToClass(subject, cls) {
+  return !Array.isArray(subject.classes) || subject.classes.length === 0 || subject.classes.includes(cls);
+}
+
 // ─── ALTERNATIVE GROUPS ───────────────────────────────────────────────────────
 
 /**
@@ -162,9 +173,11 @@ function calcPlacements(subject) {
  */
 function buildTasks(subjects, teachers, classes, level) {
   const tasks = [];
-  const altGroups = buildAltGroups(subjects);
 
   classes.forEach(cls => {
+    // Alt groups are resolved PER CLASS: only subjects that apply to this
+    // class take part, so a group's members/lead can differ between classes.
+    const altGroups = buildAltGroups(subjects.filter(s => subjectAppliesToClass(s, cls)));
     altGroups.forEach(group => {
       const lead = group[0];
       const companions = group.slice(1);

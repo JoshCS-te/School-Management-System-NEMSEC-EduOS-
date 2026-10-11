@@ -1,5 +1,5 @@
 /**
- * NEMSEC EduOS — Step 6: Teacher Configuration v1.9.9.3
+ * NEMSEC EduOS — Step 6: Teacher Configuration v1.9.9.4
  * FIX 1: registered-classes-driven dropdown for class-per-subject
  * assignment, with All JSS / All SS bulk-select convenience options.
  * Class-specific teacher assignment: each subject a teacher teaches now
@@ -242,8 +242,13 @@ function TeacherCard({ teacher, jssSubjects, ssSubjects, registeredTeachers, reg
                 // filtered to the relevant level for this subject — a JSS
                 // subject offers JS1/JS2/JS3 etc, an SS subject offers
                 // SS1/SS2/SS3 etc.
+                // v1.9.9.4: and only where the subject actually applies
+                // (a subject limited to SS1 only offers SS1).
+                const subDef = (sub.level === 'JSS' ? jssSubjects : ssSubjects).find(d => d.id === sub.id || d.name === sub.name);
+                const subScope = subDef && Array.isArray(subDef.classes) ? subDef.classes : [];
                 const relevantClasses = (registeredClasses || []).filter(c =>
-                  sub.level === 'JSS' ? isJuniorClass(c) : !isJuniorClass(c)
+                  (sub.level === 'JSS' ? isJuniorClass(c) : !isJuniorClass(c)) &&
+                  (subScope.length === 0 || subScope.includes(c))
                 );
                 const allLabel = sub.level === 'JSS' ? 'All JSS' : 'All SS';
                 return (

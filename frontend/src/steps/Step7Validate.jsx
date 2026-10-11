@@ -38,8 +38,20 @@ export default function Step7Validate({ onNext, onBack }) {
   );
 
   // Use effective period counts — alt groups counted once
-  const jssRequired = calcEffectivePeriods(jssSubjects);
-  const ssRequired = calcEffectivePeriods(ssSubjects);
+  // v1.9.9.4: subjects can be limited to specific classes, so the total is
+  // worked out per class and the busiest class is the one that must fit.
+  const appliesTo = (sub, cls) => !Array.isArray(sub.classes) || sub.classes.length === 0 || sub.classes.includes(cls);
+  const worstClass = (subjects, clsList) => {
+    if (clsList.length === 0) return { required: calcEffectivePeriods(subjects), cls: null };
+    return clsList.reduce((best, cls) => {
+      const required = calcEffectivePeriods(subjects.filter(s => appliesTo(s, cls)));
+      return required > best.required ? { required, cls } : best;
+    }, { required: -1, cls: null });
+  };
+  const jssWorst = worstClass(jssSubjects, jssClasses);
+  const ssWorst = worstClass(ssSubjects, ssClasses);
+  const jssRequired = jssWorst.required;
+  const ssRequired = ssWorst.required;
 
   const checks = [
     {
@@ -55,12 +67,12 @@ export default function Step7Validate({ onNext, onBack }) {
     {
       label: 'JSS subject periods fit available slots',
       pass: jssRequired <= totalPeriods,
-      detail: `${jssRequired} required / ${totalPeriods} available`,
+      detail: `${jssRequired} required${jssWorst.cls ? ` (${jssWorst.cls})` : ''} / ${totalPeriods} available`,
     },
     {
       label: 'SS subject periods fit available slots',
       pass: ssRequired <= totalPeriods,
-      detail: `${ssRequired} required / ${totalPeriods} available`,
+      detail: `${ssRequired} required${ssWorst.cls ? ` (${ssWorst.cls})` : ''} / ${totalPeriods} available`,
     },
     {
       label: 'All subjects have teachers assigned',

@@ -1,5 +1,5 @@
 /**
- * NEMSEC EduOS — Subject Configuration Step v1.9.9.1
+ * NEMSEC EduOS — Subject Configuration Step v1.9.9.4
  * Adds per-subject preferred periods: a soft preference (never a hard
  * requirement) that the generator tries first when placing a subject's
  * lessons, without ever leaving a period blank just because a preferred
@@ -18,6 +18,7 @@
  */
 import { useState } from 'react';
 import { useApp } from '../store/AppStore';
+import { isJuniorClass } from '../utils/classLevel';
 import { Card, Button, SectionTitle, Badge } from '../components/UI';
 import { totalAvailablePeriods, getLessonPeriods } from '../engine/periodEngine';
 
@@ -120,7 +121,7 @@ function isCompanion(subject, subjects) {
   return lead && (lead.id || lead.name) !== (subject.id || subject.name);
 }
 
-function SubjectRow({ subject, allSubjects, onChange, onDelete, isJSS, timetableGroups, lessonPeriods }) {
+function SubjectRow({ subject, allSubjects, onChange, onDelete, isJSS, timetableGroups, lessonPeriods, levelClasses }) {
   const s = (f, v) => onChange({ ...subject, [f]: v });
   const companion = !isJSS && isCompanion(subject, allSubjects);
   const lead = !isJSS && subject.altGroup ? getGroupLead(allSubjects, subject.altGroup) : null;
@@ -129,6 +130,13 @@ function SubjectRow({ subject, allSubjects, onChange, onDelete, isJSS, timetable
   // Companions display lead's values (read-only)
   const displayPeriods = companion && lead ? lead.weeklyPeriods : subject.weeklyPeriods;
   const displayPolicy = companion && lead ? lead.doublePolicy : subject.doublePolicy;
+  const selClasses = Array.isArray(subject.classes) ? subject.classes : [];
+  const toggleClass = cls => {
+    const next = selClasses.includes(cls) ? selClasses.filter(c => c !== cls) : [...selClasses, cls];
+    // Picking every class is the same as "All" — store it as empty so
+    // classes added later are included automatically.
+    s('classes', next.length === levelClasses.length ? [] : next);
+  };
   const prefs = subject.preferredPeriods || [];
   const togglePref = slotId => {
     const next = prefs.includes(slotId) ? prefs.filter(p => p !== slotId) : [...prefs, slotId];
@@ -205,6 +213,27 @@ function SubjectRow({ subject, allSubjects, onChange, onDelete, isJSS, timetable
       )}
 
       {/* Periods per week */}
+      <td className="py-2 pr-3">
+        {levelClasses.length === 0 ? (
+          <span className="text-[10px] text-gray-300 italic">No classes</span>
+        ) : (
+          <div className="flex gap-1 flex-wrap max-w-[150px]">
+            <button onClick={() => s('classes', [])}
+              className={`text-[10px] px-2 py-0.5 rounded-full border cursor-pointer font-medium transition
+                ${selClasses.length === 0 ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-400'}`}>
+              All
+            </button>
+            {levelClasses.map(c => (
+              <button key={c} onClick={() => toggleClass(c)}
+                className={`text-[10px] px-2 py-0.5 rounded-full border cursor-pointer font-medium transition
+                  ${selClasses.includes(c) ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-400 border-gray-200 hover:border-gray-400'}`}>
+                {c}
+              </button>
+            ))}
+          </div>
+        )}
+      </td>
+
       <td className="py-2 pr-3">
         {companion ? (
           <div className="flex items-center gap-1">
@@ -386,6 +415,8 @@ export default function SubjectConfigStep({ level, stateKey, onNext, onBack }) {
   const isJSS = level === 'JSS';
   const defaults = isJSS ? JSS_DEFAULTS : SS_DEFAULTS;
   const timetableGroups = state.ssTimetableGroups || [];
+  // Registered classes for THIS level, offered in each subject's Classes picker.
+  const levelClasses = (state.classes || []).filter(c => isJuniorClass(c) === isJSS);
   const setTimetableGroups = next => update('ssTimetableGroups', next);
 
   const setSubjects = subs => {
@@ -483,6 +514,7 @@ export default function SubjectConfigStep({ level, stateKey, onNext, onBack }) {
               <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide py-3 px-4">Subject</th>
               {!isJSS && <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide py-3">Stream</th>}
               {!isJSS && <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide py-3">Timetable Group</th>}
+              <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide py-3">Classes</th>
               <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide py-3">Periods/wk</th>
               <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide py-3">Double Policy</th>
               <th className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide py-3">Preferred Periods</th>
@@ -491,7 +523,7 @@ export default function SubjectConfigStep({ level, stateKey, onNext, onBack }) {
           </thead>
           <tbody>
             {subjects.map((sub, i) => (
-              <SubjectRow key={sub.id || i} subject={sub} allSubjects={subjects} isJSS={isJSS} timetableGroups={timetableGroups} lessonPeriods={lessonPeriods}
+              <SubjectRow key={sub.id || i} subject={sub} allSubjects={subjects} isJSS={isJSS} timetableGroups={timetableGroups} lessonPeriods={lessonPeriods} levelClasses={levelClasses}
                 onChange={updated => {
                   const newSubs = subjects.map((s, j) => j === i ? updated : s);
                   setSubjects(newSubs);
